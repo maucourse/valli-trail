@@ -46,6 +46,21 @@ input[type=search]{flex:1;font:16px Barlow;padding:9px 12px;border-radius:10px;b
 .msg{color:var(--soft);padding:14px 4px}
 .note{font-size:13px;color:var(--soft);margin-top:12px}
 a{color:inherit}
+.sec{margin-top:16px;margin-bottom:6px;font-size:20px}
+.pin{display:grid;place-items:center;border-radius:50%;box-shadow:0 1px 4px #0006;font:700 13px Barlow}
+.pin.cam{width:28px;height:28px;background:#fff;font-size:15px}
+.pin.jn{width:26px;height:26px;background:#1d6fa5;color:#fff;border:2px solid #fff;flex:none}
+.strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.ph{flex:none;width:132px;border:0;padding:0;background:none;color:var(--ink);cursor:pointer;scroll-snap-align:start;text-align:left;font:13px Barlow}
+.ph img{width:132px;height:96px;object-fit:cover;border-radius:10px;display:block;background:var(--line)}
+.jrow{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.jrow img{width:64px;height:48px;object-fit:cover;border-radius:8px}
+#lb{position:fixed;inset:0;z-index:2000;background:#000d;display:grid;place-items:center;padding:16px}
+#lb[hidden]{display:none}
+.lbin{background:var(--card);color:var(--ink);border-radius:14px;max-width:900px;width:100%;max-height:92dvh;overflow:auto;padding:10px}
+.lbin img{width:100%;max-height:60dvh;object-fit:contain;border-radius:10px;background:#000;display:block}
+.lbtx{padding:8px 4px}.lbtx p{margin:0 0 6px}
+.btn:disabled{opacity:.35}
 </style>
 </head>
 <body>
@@ -59,6 +74,7 @@ a{color:inherit}
   <button id="bSearch">Cerca percorsi in quest'area</button>
   <button class="fab" id="bGps" title="La mia posizione">◎</button>
 </div>
+<div id="lb" hidden></div>
 <section id="sheet"><div class="msg">Scegli una valle o sposta la mappa, poi tocca «Cerca percorsi in quest'area».</div></section>
 </div>
 
@@ -82,6 +98,7 @@ map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);st
 
 let routes=[],filt=store.get('filt','all'),q='',sel=null,routeLayer=null,favs=store.get('favs',{});
 const markers=L.layerGroup().addTo(map);
+const extra=L.layerGroup().addTo(map);
 
 document.querySelectorAll('#valli button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#valli button').forEach(x=>x.classList.toggle('on',x===b));
@@ -166,16 +183,18 @@ async function open(id){
     const resp=await fetchT(`${WMT[r.k]}/api/v1/details/relation/${id}`);if(!resp.ok)throw new Error('Tracciato non disponibile, riprova tra poco.');
     const j=await resp.json();
     r.t={...j.tags,ref:j.tags?.ref||r.t.ref,from:j.tags?.from||r.t.from,to:j.tags?.to||r.t.to};r.d=diff(r.t);
-    const ways=[];(function walk(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(walk);return}
-      if(n.geometry&&n.geometry.type==='LineString'){ways.push(n.geometry.coordinates.map(([x,y])=>unmerc(x,y)));return}
+    const ways=[],ends=[];(function walk(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(walk);return}
+      if(n.geometry&&n.geometry.type==='LineString'){const cs=n.geometry.coordinates;ways.push(cs.map(([x,y])=>unmerc(x,y)));ends.push(cs[0],cs[cs.length-1]);return}
       for(const k of ['main','ways','forward','backward','appendices'])if(n[k])walk(n[k]);})(j.route);
     if(!ways.length)throw new Error('Questo percorso non ha un tracciato disponibile.');
-    sel.ways=ways;sel.line=chain(ways);
+    sel.ways=ways;sel.line=chain(ways);sel.ends=ends;
+    sel.cum=[0];for(let i=1;i<sel.line.length;i++)sel.cum.push(sel.cum[i-1]+hav(sel.line[i-1],sel.line[i]));
     if(routeLayer)map.removeLayer(routeLayer);
+    extra.clearLayers();
     routeLayer=L.polyline(sel.ways,{color:r.k==='mtb'?'#e46f1b':'#c8102e',weight:5,opacity:.9}).addTo(map);
     map.fitBounds(routeLayer.getBounds(),{padding:[30,30]});
     detail();
-    loadProfile();loadMeteo();
+    loadProfile();loadMeteo();loadPhotos().then(loadJunctions);
   }catch(e){sheet(`<div class="msg">${esc(e.message)}</div><button class="btn alt" id="back">← Elenco</button>`);$('#back').onclick=list}
 }
 
@@ -194,7 +213,11 @@ function detail(){
     <div class="stat"><b id="sTime">…</b><span>tempo stimato</span></div>
   </div>
   <svg id="prof" aria-label="Profilo altimetrico"></svg>
-  <h3 style="margin-top:14px;font-size:20px">Meteo alla partenza</h3>
+  <h3 class="sec">Bivi e incroci</h3>
+  <div id="junc" class="s">Cerco i bivi…</div>
+  <h3 class="sec">Foto lungo il percorso</h3>
+  <div id="photos" class="s">Cerco foto…</div>
+  <h3 class="sec">Meteo alla partenza</h3>
   <div class="meteo" id="meteo"><div>…</div><div>…</div><div>…</div></div>
   <div class="row">
     <button class="btn" id="gpx">Scarica GPX</button>
@@ -203,7 +226,7 @@ function detail(){
   </div>
   ${t.description?`<p>${esc(t.description)}</p>`:''}
   <p class="note">Dati da OpenStreetMap (<a href="https://www.openstreetmap.org/relation/${r.id}" target="_blank" rel="noopener">vedi scheda</a>). Dislivello e tempi sono stime: controlla sempre lo stato dei sentieri e il meteo prima di partire.</p>`,true);
-  $('#back').onclick=()=>{if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}list()};
+  $('#back').onclick=()=>{if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}extra.clearLayers();sel=null;list()};
   $('#gpx').onclick=gpx;
   $('#fav').onclick=()=>{if(favs[r.id])delete favs[r.id];else favs[r.id]=r.name;store.set('favs',favs);$('#fav').textContent=favs[r.id]?'★ Togli dai preferiti':'☆ Preferito'};
 }
@@ -224,9 +247,112 @@ async function loadProfile(){
     const s=$('#prof'),draw=()=>{const W=s.clientWidth,H=s.clientHeight,pad=22,y=v=>H-pad-(v-mn)/(mx-mn||1)*(H-pad*2),x=i=>i/(e.length-1)*W;
       const path=e.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
       s.innerHTML=`<path d="${path}L${W},${H}L0,${H}Z" fill="${sel.r.k==='mtb'?'#e46f1b':'#c8102e'}" opacity=".18"/><path d="${path}" fill="none" stroke="${sel.r.k==='mtb'?'#e46f1b':'#c8102e'}" stroke-width="2"/>
-      <text x="4" y="14" font-size="12" fill="currentColor">${Math.round(mx)} m</text><text x="4" y="${H-6}" font-size="12" fill="currentColor">${Math.round(mn)} m</text><text x="${W-4}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor">${tot/1000>=1?(tot/1000).toFixed(1)+' km':Math.round(tot)+' m'}</text>`};
+      <text x="4" y="14" font-size="12" fill="currentColor">${Math.round(mx)} m</text><text x="4" y="${H-6}" font-size="12" fill="currentColor">${Math.round(mn)} m</text><text x="${W-4}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor">${tot/1000>=1?(tot/1000).toFixed(1)+' km':Math.round(tot)+' m'}</text>`+
+      (my.junc||[]).map((b,n)=>{const X=(b.d/(tot||1)*W).toFixed(1);return `<line x1="${X}" x2="${X}" y1="18" y2="${H}" stroke="#1d6fa5" stroke-dasharray="3 3"/><circle cx="${X}" cy="12" r="8" fill="#1d6fa5"/><text x="${X}" y="16" font-size="10" font-weight="700" text-anchor="middle" fill="#fff">${n+1}</text>`}).join('')};
+    const my=sel;my.redraw=draw;
     draw();new ResizeObserver(draw).observe(s);
   }catch(err){$('#sUp').textContent='–';$('#sMax').textContent='–';$('#sTime').textContent='–'}
+}
+
+// ---- posizione di un punto rispetto al tracciato: distanza (m) e km progressivo
+function locate(p){
+  const line=sel.line,cum=sel.cum,k=Math.cos(p[0]*Math.PI/180)*111320,K=111320;
+  let best=1e12,at=0;
+  for(let i=1;i<line.length;i++){
+    const ax=(line[i-1][1]-p[1])*k,ay=(line[i-1][0]-p[0])*K,bx=(line[i][1]-p[1])*k,by=(line[i][0]-p[0])*K;
+    const dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;let t=L2?-(ax*dx+ay*dy)/L2:0;t=Math.max(0,Math.min(1,t));
+    const d=Math.hypot(ax+t*dx,ay+t*dy);
+    if(d<best){best=d;at=cum[i-1]+t*(cum[i]-cum[i-1])}
+  }
+  return {dist:best,d:at};
+}
+const kmTxt=d=>d<1000?Math.round(d)+' m':(d/1000).toFixed(1).replace('.',',')+' km';
+const plain=h=>{try{return (new DOMParser().parseFromString(String(h||''),'text/html').body.textContent||'').trim()}catch(e){return ''}};
+const camIcon=L.divIcon({className:'',html:'<div class="pin cam">📷</div>',iconSize:[28,28],iconAnchor:[14,14]});
+const numIcon=n=>L.divIcon({className:'',html:`<div class="pin jn">${n}</div>`,iconSize:[26,26],iconAnchor:[13,13]});
+
+async function loadPhotos(){
+  const my=sel;my.photos=[];
+  const b=L.latLngBounds(my.line).pad(0.05);
+  const base='https://commons.wikimedia.org/w/api.php?format=json&origin=*';
+  try{
+    let gs;
+    const big=hav([b.getSouth(),b.getWest()],[b.getNorth(),b.getEast()])>14000;
+    const u1=big?`${base}&action=query&list=geosearch&gscoord=${b.getCenter().lat}|${b.getCenter().lng}&gsradius=10000&gslimit=500&gsnamespace=6`
+      :`${base}&action=query&list=geosearch&gsbbox=${b.getNorth()}|${b.getWest()}|${b.getSouth()}|${b.getEast()}&gslimit=500&gsnamespace=6`;
+    gs=(await (await fetchT(u1)).json()).query?.geosearch||[];
+    let near=gs.filter(x=>/\.(jpe?g|png|webp)$/i.test(x.title)).map(x=>({...x,...locate([x.lat,x.lon])})).filter(x=>x.dist<=80).sort((a,b)=>a.d-b.d);
+    // al massimo una foto ogni 40 m di tracciato, max 40
+    const pick=[];for(const x of near){if(!pick.length||x.d-pick[pick.length-1].d>40)pick.push(x);if(pick.length>=40)break}
+    if(pick.length){
+      const ii=await (await fetchT(`${base}&action=query&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=900&iiextmetadatafilter=Artist|LicenseShortName|ImageDescription&pageids=${pick.map(x=>x.pageid).join('|')}`)).json();
+      const pages=ii.query?.pages||{};
+      my.photos=pick.map(x=>{const pg=pages[x.pageid],inf=pg?.imageinfo?.[0];if(!inf)return null;const m=inf.extmetadata||{};
+        return {lat:x.lat,lon:x.lon,d:x.d,dist:x.dist,thumb:inf.thumburl||inf.url,page:inf.descriptionurl,
+          author:plain(m.Artist?.value)||'autore sconosciuto',lic:plain(m.LicenseShortName?.value),desc:plain(m.ImageDescription?.value)}}).filter(Boolean);
+    }
+  }catch(e){}
+  if(sel!==my)return;
+  const box=$('#photos');if(!box)return;
+  if(!my.photos.length){box.textContent='Nessuna foto pubblica vicino a questo sentiero.';return}
+  my.photos.forEach((p,i)=>L.marker([p.lat,p.lon],{icon:camIcon}).on('click',()=>lightbox(i)).addTo(extra));
+  box.innerHTML=`<div class="strip">${my.photos.map((p,i)=>`<button class="ph" data-i="${i}"><img loading="lazy" alt="" src="${esc(p.thumb)}"><span>al ${esc(kmTxt(p.d))}</span></button>`).join('')}</div>
+    <div class="note">Foto da Wikimedia Commons, scattate entro 80 m dal tracciato. Tocca per ingrandire.</div>`;
+  box.querySelectorAll('.ph').forEach(b=>b.onclick=()=>lightbox(+b.dataset.i));
+}
+
+function lightbox(i){
+  const p=sel?.photos?.[i];if(!p)return;
+  const lb=$('#lb');
+  lb.innerHTML=`<div class="lbin"><img alt="" src="${esc(p.thumb)}">
+    <div class="lbtx">${p.desc?`<p>${esc(p.desc)}</p>`:''}<div class="s">Al ${esc(kmTxt(p.d))} del percorso · Foto: ${esc(p.author)}${p.lic?' · '+esc(p.lic):''} · <a href="${esc(p.page)}" target="_blank" rel="noopener">Wikimedia Commons</a></div></div>
+    <div class="row"><button class="btn alt" id="lbP" ${i?'':'disabled'}>‹</button><button class="btn alt" id="lbM">Mostra sulla mappa</button><button class="btn alt" id="lbN" ${i<sel.photos.length-1?'':'disabled'}>›</button><button class="btn" id="lbX">Chiudi</button></div></div>`;
+  lb.hidden=false;
+  $('#lbX').onclick=()=>{lb.hidden=true};
+  $('#lbP').onclick=()=>lightbox(i-1);$('#lbN').onclick=()=>lightbox(i+1);
+  $('#lbM').onclick=()=>{lb.hidden=true;map.setView([p.lat,p.lon],16)};
+}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').hidden=true});
+
+async function loadJunctions(){
+  const my=sel;if(!my)return;
+  const host=WMT[my.r.k];
+  // nodi di giunzione candidati: estremi delle vie OSM, senza doppioni entro 25 m
+  const pts=[];
+  for(const [x,y] of my.ends){const ll=unmerc(x,y);if(!pts.some(q=>hav(q.ll,ll)<25))pts.push({x,y,ll})}
+  pts.forEach(p=>Object.assign(p,locate(p.ll)));
+  pts.sort((a,b)=>a.d-b.d);
+  // per ogni nodo: quali altri sentieri passano lì (6 richieste alla volta)
+  let i=0;
+  async function worker(){while(i<pts.length){const p=pts[i++];const D=15;
+    try{const r=await (await fetchT(`${host}/api/v1/list/by_area?bbox=${p.x-D},${p.y-D},${p.x+D},${p.y+D}&limit=30`,12000)).json();
+      p.set=new Map(r.results.filter(z=>z.id!==my.r.id).map(z=>[z.id,z.ref||z.name||'sentiero']))}catch(e){p.set=null}}}
+  await Promise.all(Array.from({length:6},worker));
+  if(sel!==my)return;
+  const ok=pts.filter(p=>p.set);
+  const junc=[];
+  for(let k=1;k<ok.length-1;k++){
+    const prev=ok[k-1].set,cur=ok[k].set,next=ok[k+1].set,parts=[];
+    for(const [id,nm] of cur){if(!prev.has(id))parts.push(next.has(id)?`si unisce il ${nm}`:`incrocio con il ${nm}`)}
+    for(const [id,nm] of cur){if(prev.has(id)&&!next.has(id))parts.push(`si stacca il ${nm}`)}
+    if(parts.length&&!(junc.length&&ok[k].d-junc[junc.length-1].d<30))junc.push({ll:ok[k].ll,d:ok[k].d,txt:parts.join(' · ')});
+  }
+  // partenza e arrivo: sentieri presenti agli estremi
+  my.junc=junc;
+  my.redraw?.();
+  const box=$('#junc');if(!box)return;
+  if(!junc.length){box.textContent=ok.length?'Nessun bivio con altri sentieri numerati.':'Bivi non disponibili al momento.';return}
+  junc.forEach((b,n)=>{
+    b.photo=(my.photos||[]).map((p,pi)=>({pi,dd:hav([p.lat,p.lon],b.ll)})).filter(x=>x.dd<=60).sort((a,c)=>a.dd-c.dd)[0];
+    L.marker(b.ll,{icon:numIcon(n+1)}).bindPopup(`<b>Bivio ${n+1}</b> · al ${esc(kmTxt(b.d))}<br>${esc(b.txt)}`).addTo(extra);
+  });
+  box.innerHTML=junc.map((b,n)=>`<div class="jrow" data-n="${n}"><span class="pin jn">${n+1}</span>
+    <div><div class="t">Al ${esc(kmTxt(b.d))}</div><div class="s">${esc(b.txt)}</div></div>
+    ${b.photo?`<img alt="" src="${esc(my.photos[b.photo.pi].thumb)}" data-pi="${b.photo.pi}">`:''}</div>`).join('')
+    +'<div class="note">Bivi calcolati dai sentieri registrati su OpenStreetMap: segnali e paline sul posto hanno sempre la precedenza.</div>';
+  box.querySelectorAll('.jrow').forEach(r=>r.onclick=e=>{const b=junc[+r.dataset.n];
+    if(e.target.dataset.pi){lightbox(+e.target.dataset.pi);return}
+    map.setView(b.ll,16);extra.eachLayer(l=>{if(l.getLatLng&&l.getLatLng().equals(L.latLng(b.ll))&&l.openPopup)l.openPopup()})});
 }
 
 const WMO=c=>c===0?'Sereno':c<=2?'Poco nuvoloso':c===3?'Coperto':c<=48?'Nebbia':c<=57?'Pioviggine':c<=67?'Pioggia':c<=77?'Neve':c<=82?'Rovesci':c<=86?'Neve a tratti':'Temporale';
