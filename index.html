@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16302b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Valli Trail</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f4ef;--ink:#1c2422;--soft:#5d6a66;--deep:#16302b;--line:#dcd8cf;--red:#c8102e;--mtb:#e46f1b;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#111917;--ink:#e9eeec;--soft:#9fb0aa;--line:#2b3834;--card:#18221f}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-family:"Barlow Condensed",sans-serif;margin:0;line-height:1.05}
+#app{display:grid;grid-template-rows:auto 1fr auto;height:100%;height:100dvh}
+header{background:var(--deep);color:#fff;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:26px;margin-right:auto}
+.seg{display:flex;background:#ffffff1f;border-radius:10px;padding:3px}
+.seg button{border:0;background:none;color:#fff;font:600 15px Barlow;padding:8px 12px;border-radius:8px;min-height:38px;cursor:pointer}
+.seg button.on{background:#fff;color:var(--deep)}
+#map{width:100%;height:100%}
+#sheet{background:var(--card);border-top:1px solid var(--line);max-height:46dvh;overflow:auto;padding:12px 14px calc(env(safe-area-inset-bottom) + 12px);transition:max-height .25s}
+#sheet.big{max-height:72dvh}
+@media(min-width:900px){#app{grid-template-columns:400px 1fr;grid-template-rows:auto 1fr}header{grid-column:1/3}#sheet{grid-row:2;grid-column:1;max-height:none;border-top:0;border-right:1px solid var(--line)}#mapwrap{grid-row:2;grid-column:2}}
+#mapwrap{position:relative;min-height:0}
+.fab{position:absolute;right:12px;z-index:500;width:46px;height:46px;border-radius:50%;border:0;background:var(--card);color:var(--ink);box-shadow:0 2px 8px #0004;font-size:20px;cursor:pointer;display:grid;place-items:center}
+#bGps{bottom:16px}#bSearch{position:absolute;left:50%;transform:translateX(-50%);top:12px;z-index:500;border:0;border-radius:22px;background:var(--deep);color:#fff;font:600 15px Barlow;padding:11px 18px;box-shadow:0 2px 8px #0005;cursor:pointer}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:20px;padding:7px 13px;font:500 14px Barlow;cursor:pointer;min-height:36px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+input[type=search]{flex:1;font:16px Barlow;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-width:160px}
+.item{display:grid;grid-template-columns:8px 1fr auto;gap:12px;align-items:center;padding:11px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+.item:hover{background:var(--bg)}
+.bar{width:8px;height:38px;border-radius:4px}
+.t{font-weight:600}.s{color:var(--soft);font-size:14px}
+.badge{display:inline-block;font:700 13px Barlow;padding:3px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--line);white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.stat{background:var(--bg);border-radius:10px;padding:8px}.stat b{display:block;font:700 22px "Barlow Condensed"}.stat span{font-size:13px;color:var(--soft)}
+#prof{width:100%;height:120px;display:block}
+.btn{border:0;border-radius:10px;padding:11px 14px;font:600 15px Barlow;cursor:pointer;background:var(--deep);color:#fff;min-height:44px}
+.btn.alt{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.meteo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.meteo div{background:var(--bg);border-radius:10px;padding:8px;text-align:center;font-size:14px}
+.msg{color:var(--soft);padding:14px 4px}
+.note{font-size:13px;color:var(--soft);margin-top:12px}
+a{color:inherit}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <h1>Valli Trail</h1>
+  <div class="seg" id="valli"><button data-v="sel">Selvino</button><button data-v="bre">Val Brembana</button><button data-v="ser">Val Seriana</button></div>
+</header>
+<div id="mapwrap">
+  <div id="map"></div>
+  <button id="bSearch">Cerca percorsi in quest'area</button>
+  <button class="fab" id="bGps" title="La mia posizione">◎</button>
+</div>
+<section id="sheet"><div class="msg">Scegli una valle o sposta la mappa, poi tocca «Cerca percorsi in quest'area».</div></section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+const VALLI={sel:[[45.745,9.69],[45.825,9.815]],bre:[[45.76,9.50],[46.05,9.86]],ser:[[45.72,9.72],[46.06,10.15]]};
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+const map=L.map('map',{zoomControl:false}).setView(store.get('view',[45.90,9.80]),store.get('zoom',11));
+L.control.zoom({position:'topleft'}).addTo(map);
+const topo=L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxZoom:17,attribution:'© OpenStreetMap, SRTM | © OpenTopoMap'}).addTo(map);
+const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const hikeOv=L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',{maxZoom:18,opacity:.8,attribution:'© waymarkedtrails.org'});
+const mtbOv=L.tileLayer('https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png',{maxZoom:18,opacity:.8,attribution:'© waymarkedtrails.org'});
+L.control.layers({'Topografica':topo,'Stradale':osm},{'Sentieri trekking':hikeOv,'Percorsi MTB':mtbOv},{position:'topright'}).addTo(map);
+map.on('moveend',()=>{const c=map.getCenter();store.set('view',[c.lat,c.lng]);store.set('zoom',map.getZoom())});
+
+let routes=[],filt=store.get('filt','all'),q='',sel=null,routeLayer=null,favs=store.get('favs',{});
+const markers=L.layerGroup().addTo(map);
+
+document.querySelectorAll('#valli button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#valli button').forEach(x=>x.classList.toggle('on',x===b));
+  map.fitBounds(VALLI[b.dataset.v]);map.once('moveend',search);
+});
+
+async function overpass(query){
+  for(const url of OVERPASS){
+    try{const r=await fetch(url,{method:'POST',body:'data='+encodeURIComponent(query)});if(r.ok)return await r.json()}catch(e){}
+  }
+  throw new Error('Server OpenStreetMap non raggiungibile, riprova tra poco.');
+}
+
+const WMT={trek:'https://hiking.waymarkedtrails.org',mtb:'https://mtb.waymarkedtrails.org'};
+const RM=6378137;
+const merc=(lon,lat)=>[lon*Math.PI/180*RM,Math.log(Math.tan((90+lat)*Math.PI/360))*RM];
+const unmerc=(x,y)=>[(2*Math.atan(Math.exp(y/RM))-Math.PI/2)*180/Math.PI,x/RM*180/Math.PI];
+function fetchT(u,ms=20000){const ac=new AbortController();const t=setTimeout(()=>ac.abort(),ms);return fetch(u,{signal:ac.signal}).finally(()=>clearTimeout(t))}
+function kind(t){return t.route==='mtb'||t.route==='bicycle'?'mtb':'trek'}
+function diff(t){
+  if(t.cai_scale)return t.cai_scale.toUpperCase();
+  if(t['mtb:scale'])return 'S'+t['mtb:scale'];
+  if(t['mtb:scale:imba'])return 'IMBA '+t['mtb:scale:imba'];
+  return '';
+}
+function title(t){return t.name||(t.ref?`Sentiero ${t.ref}`:'Percorso senza nome')}
+
+async function search(){
+  if(map.getZoom()<10){sheet('<div class="msg">Avvicina la mappa (zoom) per cercare in una zona più piccola.</div>');return}
+  const b=map.getBounds(),bb=[b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(n=>n.toFixed(4)).join(',');
+  sheet('<div class="msg">Carico i percorsi…</div>');
+  const a=merc(b.getWest(),b.getSouth()),c=merc(b.getEast(),b.getNorth()),box=[a[0],a[1],c[0],c[1]].map(n=>n.toFixed(0)).join(',');
+  const res=await Promise.allSettled(Object.entries(WMT).map(async([k,host])=>{
+    const r=await fetchT(`${host}/api/v1/list/by_area?bbox=${box}&limit=200`);if(!r.ok)throw 0;
+    return (await r.json()).results.map(x=>({id:x.id,k,name:x.name||(x.ref?`Sentiero ${x.ref}`:'Percorso senza nome'),
+      t:{ref:x.ref,name:x.name,from:x.itinerary?.[0],to:x.itinerary?.length>1?x.itinerary[x.itinerary.length-1]:''},d:''}));
+  }));
+  const ok=res.filter(x=>x.status==='fulfilled');
+  if(!ok.length){sheet('<div class="msg">Server dei sentieri non raggiungibile, riprova tra poco.</div>');return}
+  routes=ok.flatMap(x=>x.value).sort((x,y)=>(x.t.ref||x.name).localeCompare(y.t.ref||y.name,'it',{numeric:true}));
+  list();
+}
+$('#bSearch').onclick=search;
+
+function sheet(h,big){const s=$('#sheet');s.innerHTML=h;s.classList.toggle('big',!!big);s.scrollTop=0}
+
+function shown(){
+  return routes.filter(r=>(filt==='all'||(filt==='fav'?favs[r.id]:r.k===filt))&&(!q||(r.name+' '+(r.t.ref||'')+' '+(r.t.from||'')+' '+(r.t.to||'')).toLowerCase().includes(q)));
+}
+function list(){
+  const rs=shown();
+  const chips=[['all','Tutti'],['trek','Trekking'],['mtb','MTB'],['fav','★ Preferiti']].map(([k,l])=>`<button class="chip${filt===k?' on':''}" data-f="${k}">${l}</button>`).join('');
+  sheet(`<div class="row">${chips}</div>
+  <div class="row"><input type="search" id="q" placeholder="Cerca per nome, numero, località" value="${esc(q)}"></div>
+  <div class="s">${rs.length} percorsi su ${routes.length} trovati</div>
+  ${rs.map(r=>`<div class="item" data-id="${r.id}"><div class="bar" style="background:${r.k==='mtb'?'var(--mtb)':'var(--red)'}"></div>
+    <div><div class="t">${favs[r.id]?'★ ':''}${esc(r.name)}</div><div class="s">${esc([r.t.ref&&r.t.name?'n. '+r.t.ref:'',r.t.from&&r.t.to?r.t.from+' → '+r.t.to:'',r.t.distance?r.t.distance+' km':''].filter(Boolean).join(' · '))}</div></div>
+    ${r.d?`<span class="badge">${esc(r.d)}</span>`:''}</div>`).join('')||'<div class="msg">Nessun percorso con questi filtri.</div>'}`);
+  document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{filt=b.dataset.f;store.set('filt',filt);list()});
+  document.querySelectorAll('.item').forEach(i=>i.onclick=()=>open(+i.dataset.id));
+  const inp=$('#q');inp.oninput=()=>{q=inp.value.toLowerCase();const p=inp.selectionStart;list();const n=$('#q');n.focus();n.setSelectionRange(p,p)};
+}
+
+function hav(a,b){const R=6371e3,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+
+function chain(ways){
+  if(!ways.length)return [];
+  const out=[...ways[0]];
+  for(let i=1;i<ways.length;i++){
+    let w=ways[i];const end=out[out.length-1];
+    if(hav(end,w[w.length-1])<hav(end,w[0]))w=[...w].reverse();
+    out.push(...w);
+  }
+  return out;
+}
+
+async function open(id){
+  const r=routes.find(x=>x.id===id);if(!r)return;
+  sel={r,ways:[],line:[]};
+  sheet(`<div class="msg">Carico il tracciato di «${esc(r.name)}»…</div>`,true);
+  try{
+    const resp=await fetchT(`${WMT[r.k]}/api/v1/details/relation/${id}`);if(!resp.ok)throw new Error('Tracciato non disponibile, riprova tra poco.');
+    const j=await resp.json();
+    r.t={...j.tags,ref:j.tags?.ref||r.t.ref,from:j.tags?.from||r.t.from,to:j.tags?.to||r.t.to};r.d=diff(r.t);
+    const ways=[];(function walk(n){if(!n||typeof n!=='object')return;if(Array.isArray(n)){n.forEach(walk);return}
+      if(n.geometry&&n.geometry.type==='LineString'){ways.push(n.geometry.coordinates.map(([x,y])=>unmerc(x,y)));return}
+      for(const k of ['main','ways','forward','backward','appendices'])if(n[k])walk(n[k]);})(j.route);
+    if(!ways.length)throw new Error('Questo percorso non ha un tracciato disponibile.');
+    sel.ways=ways;sel.line=chain(ways);
+    if(routeLayer)map.removeLayer(routeLayer);
+    routeLayer=L.polyline(sel.ways,{color:r.k==='mtb'?'#e46f1b':'#c8102e',weight:5,opacity:.9}).addTo(map);
+    map.fitBounds(routeLayer.getBounds(),{padding:[30,30]});
+    detail();
+    loadProfile();loadMeteo();
+  }catch(e){sheet(`<div class="msg">${esc(e.message)}</div><button class="btn alt" id="back">← Elenco</button>`);$('#back').onclick=list}
+}
+
+function detail(){
+  const {r,ways}=sel,t=r.t;
+  const len=ways.reduce((s,w)=>s+w.slice(1).reduce((a,p,i)=>a+hav(w[i],p),0),0)/1000;
+  sel.len=len;
+  const start=sel.line[0];
+  sheet(`<div class="row"><button class="btn alt" id="back">← Elenco</button><span class="badge">${r.k==='mtb'?'MTB':'Trekking'}</span>${r.d?`<span class="badge">${esc(r.d)}</span>`:''}</div>
+  <h2 style="font-size:30px">${esc(r.name)}</h2>
+  <div class="s">${esc([t.ref?'Sentiero n. '+t.ref:'',t.from&&t.to?t.from+' → '+t.to:'',t.operator||t.network||''].filter(Boolean).join(' · '))}</div>
+  <div class="stats">
+    <div class="stat"><b>${len.toFixed(1)}</b><span>km</span></div>
+    <div class="stat"><b id="sUp">…</b><span>m D+</span></div>
+    <div class="stat"><b id="sMax">…</b><span>m quota max</span></div>
+    <div class="stat"><b id="sTime">…</b><span>tempo stimato</span></div>
+  </div>
+  <svg id="prof" aria-label="Profilo altimetrico"></svg>
+  <h3 style="margin-top:14px;font-size:20px">Meteo alla partenza</h3>
+  <div class="meteo" id="meteo"><div>…</div><div>…</div><div>…</div></div>
+  <div class="row">
+    <button class="btn" id="gpx">Scarica GPX</button>
+    <button class="btn alt" id="fav">${favs[r.id]?'★ Togli dai preferiti':'☆ Preferito'}</button>
+    ${start?`<a class="btn alt" style="text-decoration:none" href="https://www.google.com/maps/dir/?api=1&destination=${start[0]},${start[1]}" target="_blank" rel="noopener">Portami alla partenza</a>`:''}
+  </div>
+  ${t.description?`<p>${esc(t.description)}</p>`:''}
+  <p class="note">Dati da OpenStreetMap (<a href="https://www.openstreetmap.org/relation/${r.id}" target="_blank" rel="noopener">vedi scheda</a>). Dislivello e tempi sono stime: controlla sempre lo stato dei sentieri e il meteo prima di partire.</p>`,true);
+  $('#back').onclick=()=>{if(routeLayer){map.removeLayer(routeLayer);routeLayer=null}list()};
+  $('#gpx').onclick=gpx;
+  $('#fav').onclick=()=>{if(favs[r.id])delete favs[r.id];else favs[r.id]=r.name;store.set('favs',favs);$('#fav').textContent=favs[r.id]?'★ Togli dai preferiti':'☆ Preferito'};
+}
+
+async function loadProfile(){
+  const line=sel.line;if(line.length<2)return;
+  const cum=[0];for(let i=1;i<line.length;i++)cum.push(cum[i-1]+hav(line[i-1],line[i]));
+  const tot=cum[cum.length-1],N=100,pts=[];let j=0;
+  for(let k=0;k<N;k++){const d=tot*k/(N-1);while(j<cum.length-1&&cum[j]<d)j++;pts.push({p:line[j],d})}
+  try{
+    const u=`https://api.open-meteo.com/v1/elevation?latitude=${pts.map(x=>x.p[0].toFixed(5)).join(',')}&longitude=${pts.map(x=>x.p[1].toFixed(5)).join(',')}`;
+    const e=(await (await fetch(u)).json()).elevation;
+    let up=0,down=0;for(let i=1;i<e.length;i++){const df=e[i]-e[i-1];if(df>0)up+=df;else down-=df}
+    const mx=Math.max(...e),mn=Math.min(...e);
+    $('#sUp').textContent=Math.round(up);$('#sMax').textContent=Math.round(mx);
+    const km=sel.len,h=sel.r.k==='mtb'?km/10+up/600:km/4+up/400;
+    $('#sTime').textContent=`${Math.floor(h)}h${String(Math.round((h%1)*60)).padStart(2,'0')}`;
+    const s=$('#prof'),draw=()=>{const W=s.clientWidth,H=s.clientHeight,pad=22,y=v=>H-pad-(v-mn)/(mx-mn||1)*(H-pad*2),x=i=>i/(e.length-1)*W;
+      const path=e.map((v,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
+      s.innerHTML=`<path d="${path}L${W},${H}L0,${H}Z" fill="${sel.r.k==='mtb'?'#e46f1b':'#c8102e'}" opacity=".18"/><path d="${path}" fill="none" stroke="${sel.r.k==='mtb'?'#e46f1b':'#c8102e'}" stroke-width="2"/>
+      <text x="4" y="14" font-size="12" fill="currentColor">${Math.round(mx)} m</text><text x="4" y="${H-6}" font-size="12" fill="currentColor">${Math.round(mn)} m</text><text x="${W-4}" y="${H-6}" font-size="12" text-anchor="end" fill="currentColor">${tot/1000>=1?(tot/1000).toFixed(1)+' km':Math.round(tot)+' m'}</text>`};
+    draw();new ResizeObserver(draw).observe(s);
+  }catch(err){$('#sUp').textContent='–';$('#sMax').textContent='–';$('#sTime').textContent='–'}
+}
+
+const WMO=c=>c===0?'Sereno':c<=2?'Poco nuvoloso':c===3?'Coperto':c<=48?'Nebbia':c<=57?'Pioviggine':c<=67?'Pioggia':c<=77?'Neve':c<=82?'Rovesci':c<=86?'Neve a tratti':'Temporale';
+async function loadMeteo(){
+  const p=sel.line[0];if(!p)return;
+  try{
+    const d=await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p[0]}&longitude=${p[1]}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FRome&forecast_days=3`)).json();
+    const g=['Oggi','Domani','Dopodomani'];
+    $('#meteo').innerHTML=d.daily.time.map((_,i)=>`<div><b>${g[i]}</b><br>${WMO(d.daily.weather_code[i])}<br>${Math.round(d.daily.temperature_2m_min[i])}° / ${Math.round(d.daily.temperature_2m_max[i])}°<br>Pioggia ${d.daily.precipitation_probability_max[i]??'–'}%</div>`).join('');
+  }catch(e){$('#meteo').innerHTML='<div style="grid-column:1/4">Meteo non disponibile</div>'}
+}
+
+function gpx(){
+  const {r,ways}=sel;
+  const x=`<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Valli Trail" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${esc(r.name)}</name>${ways.map(w=>`<trkseg>${w.map(p=>`<trkpt lat="${p[0]}" lon="${p[1]}"/>`).join('')}</trkseg>`).join('')}</trk></gpx>`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x],{type:'application/gpx+xml'}));
+  a.download=(r.name.replace(/[^\w\- ]+/g,'').trim()||'percorso')+'.gpx';document.body.appendChild(a);a.click();a.remove();
+}
+
+let me=null,acc=null,watch=null,follow=false;
+$('#bGps').onclick=()=>{
+  if(!navigator.geolocation){return}
+  follow=true;
+  if(watch!==null){if(me)map.setView(me.getLatLng(),Math.max(map.getZoom(),15));return}
+  watch=navigator.geolocation.watchPosition(p=>{
+    const ll=[p.coords.latitude,p.coords.longitude];
+    if(!me){me=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1a73e8',fillOpacity:1}).addTo(map);acc=L.circle(ll,{radius:p.coords.accuracy,weight:1,color:'#1a73e8',fillOpacity:.1}).addTo(map)}
+    me.setLatLng(ll);acc.setLatLng(ll).setRadius(p.coords.accuracy);
+    if(follow){map.setView(ll,Math.max(map.getZoom(),15));follow=false}
+  },()=>{sheet('<div class="msg">Posizione non disponibile: consenti l\'accesso al GPS nel browser.</div>')},{enableHighAccuracy:true,maximumAge:5000});
+};
+}
+</script>
+</body>
+</html>
